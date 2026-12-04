@@ -25,6 +25,15 @@ const UUID_PATTERN =
 let syncing = false;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 const projectIdMap = new Map<string, string>();
+const pausedNoteSync = new Set<string>();
+
+export function setWorkNoteSyncPaused(noteId: string, paused: boolean): void {
+  if (paused) {
+    pausedNoteSync.add(noteId);
+  } else {
+    pausedNoteSync.delete(noteId);
+  }
+}
 
 function operationOrder(
   left: WorkQueueOperation,
@@ -640,7 +649,7 @@ async function syncNoteQueue(userId: string): Promise<void> {
 }
 
 async function synchronize(userId: string, force: boolean): Promise<void> {
-  if (!navigator.onLine || syncing) {
+  if (!navigator.onLine || syncing || pausedNoteSync.size > 0) {
     return;
   }
 
@@ -728,7 +737,13 @@ export async function refreshRemoteWork(
     return;
   }
   await syncWorkNow(userId, force);
+  if (pausedNoteSync.size > 0) {
+    return;
+  }
   const [projects, notes] = await Promise.all([listProjects(), getSyncNotes()]);
+  if (pausedNoteSync.size > 0) {
+    return;
+  }
   if (
     !Array.isArray(projects) ||
     !projects.every((project) => isValidRemoteProject(project, userId))

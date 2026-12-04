@@ -12,16 +12,37 @@ import { ModeSwitcher } from "@/components/layout/ModeSwitcher";
 import { showToast } from "@/components/ui/toast";
 import type { WorkNote } from "@/lib/api";
 import {
+  useDebouncedNotePersistence,
+  type NotePersistenceStatus,
+} from "@/lib/debouncedNotePersistence";
+import {
   deleteNoteAndQueue,
   getCachedNote,
   WORK_DB,
   saveNoteAndQueue,
   type WorkQueueOperation,
 } from "@/stores/workDb";
-import { refreshRemoteWork, syncWorkNow } from "@/lib/workSync";
+import {
+  refreshRemoteWork,
+  setWorkNoteSyncPaused,
+  syncWorkNow,
+} from "@/lib/workSync";
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : "Please try again.";
+}
+
+function persistenceLabel(status: NotePersistenceStatus): string {
+  return {
+    saved: "Saved on this device",
+    unsaved: "Unsaved changes",
+    saving: "Saving locally…",
+    "saved-locally": "Saved locally · sync pending",
+    syncing: "Syncing…",
+    synced: "Synced with account",
+    "sync-failed": "Sync failed · saved locally",
+    "save-failed": "Local save failed",
+  }[status];
 }
 
 export function WorkNoteEditor({
@@ -45,6 +66,9 @@ export function WorkNoteEditor({
   const [queue, setQueue] = useState<WorkQueueOperation[]>([]);
   const [online, setOnline] = useState(true);
   const dirtyRef = useRef(false);
+  const noteRef = useRef<WorkNote | null>(null);
+  const nameRef = useRef(name);
+  const contentRef = useRef(content);
 
   useEffect(() => {
     let active = true;
@@ -72,6 +96,7 @@ export function WorkNoteEditor({
           setLoading(false);
         } else if (!local.note && !dirtyRef.current) {
           setNote(null);
+          setLoading(false);
         }
         setQueue(local.queue);
       },
@@ -100,7 +125,6 @@ export function WorkNoteEditor({
             setLoading(false);
           }
         });
-    refresh();
     const handleOnline = () => refresh(true);
     window.addEventListener("online", handleOnline);
     return () => {
@@ -126,6 +150,9 @@ export function WorkNoteEditor({
     [content, name, note],
   );
   dirtyRef.current = dirty;
+  noteRef.current = note;
+  nameRef.current = name;
+  contentRef.current = content;
 
   const noteQueue = queue.filter(
     (operation) =>
@@ -144,31 +171,37 @@ export function WorkNoteEditor({
             ? "Saved locally · sync unavailable"
             : "Synced with account";
 
-  const save = useCallback(async (): Promise<WorkNote | null> => {
-    if (!note || !dirty || saving) {
-      return note && !dirty ? note : null;
+  const save = useCallback(async (): Promise<boolean> => {
+    const currentNote = noteRef.current;
+    if (!currentNote) {
+      return false;
     }
-
+    if (
+      nameRef.current === currentNote.name &&
+      contentRef.current === currentNote.content
+    ) {
+      return true;
+    }
     setSaving(true);
     setSaveError(null);
     setSyncError(null);
     const now = new Date().toISOString();
     const current: WorkNote = {
-      ...note,
-      name,
-      content,
+      ...currentNote,
+      name: nameRef.current,
+      content: contentRef.current,
       updatedAt: now,
     };
     try {
       const saved = await saveNoteAndQueue(current);
       setNote(saved);
-      setName(saved.name);
-      setContent(saved.content);
-      showToast({ title: "Work note saved locally", variant: "success" });
-      void syncWorkNow(user.id, true).catch((error: unknown) => {
-        setSyncError(messageOf(error));
-      });
-      return saved;
+      if (
+        nameRef.current === current.name &&
+        contentRef.current === current.content
+      ) {
+        showToast({ title: "Work note saved locally", variant: "success" });
+      }
+      return true;
     } catch (error) {
       const message = messageOf(error);
       setSaveError(message);
@@ -177,14 +210,26 @@ export function WorkNoteEditor({
         description: message,
         variant: "error",
       });
-      return null;
+      return false;
     } finally {
       setSaving(false);
     }
-  }, [content, dirty, name, note, saving, user.id]);
+  }, []);
+
+  const persistence = useDebouncedNotePersistence({
+    save,
+    sync: async () => {
+      if (!navigator.onLine) {
+        return false;
+      }
+      await syncWorkNow(user.id, true);
+      return true;
+    },
+    setSyncPaused: (paused) => setWorkNoteSyncPaused(id, paused),
+  });
 
   const handleBack = async () => {
-    if (await save()) {
+    if (await persistence.flush()) {
       if (onClose) {
         onClose();
       } else {
@@ -197,7 +242,10 @@ export function WorkNoteEditor({
     if (!window.confirm("Move this Work note to Trash?")) {
       return;
     }
-    const saved = await save();
+    if (!(await persistence.flush())) {
+      return;
+    }
+    const saved = noteRef.current;
     if (!saved) {
       return;
     }
@@ -254,13 +302,11 @@ export function WorkNoteEditor({
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">{name || "Untitled note"}</p>
           <p className="text-xs text-muted-foreground" aria-live="polite">
-            {saving
-              ? "Saving locally…"
-              : saveError
-                ? `Local save issue: ${saveError}`
-                : dirty
-                  ? "Unsaved changes"
-                  : syncStatus}
+            {saveError
+              ? `Local save issue: ${saveError}`
+              : dirty || saving
+                ? persistenceLabel(persistence.status)
+                : syncStatus}
           </p>
         </div>
         <Badge variant="work">Work</Badge>
@@ -280,16 +326,20 @@ export function WorkNoteEditor({
           aria-label="Note title"
           value={name}
           maxLength={120}
-          disabled={saving}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => {
+            setName(event.target.value);
+            persistence.schedule();
+          }}
           className="mx-auto h-auto w-full max-w-4xl border-0 px-0 py-2 text-2xl font-semibold shadow-none focus-visible:ring-0"
           placeholder="Note title"
         />
         <Textarea
           aria-label="Note content"
           value={content}
-          disabled={saving}
-          onChange={(event) => setContent(event.target.value)}
+          onChange={(event) => {
+            setContent(event.target.value);
+            persistence.schedule();
+          }}
           placeholder="Write your note in Markdown…"
           className="mx-auto min-h-[50vh] w-full max-w-4xl flex-1 resize-y font-mono text-sm leading-6"
         />
@@ -300,8 +350,8 @@ export function WorkNoteEditor({
       </main>
 
       <footer className="flex justify-end border-t border-border px-4 py-3">
-        <Button onClick={() => void save()} disabled={saving || !dirty}>
-          <Check className="h-4 w-4" /> Save locally
+        <Button onClick={() => void persistence.flush()} disabled={saving || !dirty}>
+          <Check className="h-4 w-4" /> Save now
         </Button>
       </footer>
     </div>

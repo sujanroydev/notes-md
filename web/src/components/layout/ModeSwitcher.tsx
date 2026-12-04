@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { showToast } from "@/components/ui/toast";
 import { disablePersonalCloudSync } from "@/lib/personalSync";
+import { flushPendingNoteSaves } from "@/lib/debouncedNotePersistence";
 
 interface ModeSwitcherProps {
   mode: "personal" | "work";
@@ -19,6 +20,9 @@ export function ModeSwitcher({ mode, user }: ModeSwitcherProps) {
   const signOut = async () => {
     setSigningOut(true);
     try {
+      if (!(await flushPendingNoteSaves())) {
+        throw new Error("Save your pending note changes before signing out.");
+      }
       disablePersonalCloudSync();
       const response = await fetch("/api/auth/logout", { method: "POST" });
       if (!response.ok) {
@@ -37,6 +41,18 @@ export function ModeSwitcher({ mode, user }: ModeSwitcherProps) {
     }
   };
 
+  const navigate = async (path: string) => {
+    if (!(await flushPendingNoteSaves())) {
+      showToast({
+        title: "Could not switch modes",
+        description: "Save your pending note changes before leaving this note.",
+        variant: "error",
+      });
+      return;
+    }
+    router.push(path);
+  };
+
   return (
     <nav className="flex items-center gap-1" aria-label="Mode selection">
       <Button
@@ -44,7 +60,7 @@ export function ModeSwitcher({ mode, user }: ModeSwitcherProps) {
         size="sm"
         variant={mode === "personal" ? "default" : "ghost"}
         aria-current={mode === "personal" ? "page" : undefined}
-        onClick={() => router.push("/personal")}
+        onClick={() => void navigate("/personal")}
       >
         <Globe className="h-4 w-4" />
         <span className="hidden sm:inline">Personal</span>
@@ -56,9 +72,19 @@ export function ModeSwitcher({ mode, user }: ModeSwitcherProps) {
         aria-current={mode === "work" ? "page" : undefined}
         onClick={() => {
           if (navigator.onLine) {
-            router.push("/work");
+            void navigate("/work");
           } else {
-            window.location.assign("/work");
+            void flushPendingNoteSaves().then((saved) => {
+              if (saved) {
+                window.location.assign("/work");
+              } else {
+                showToast({
+                  title: "Could not switch modes",
+                  description: "Save your pending note changes before leaving this note.",
+                  variant: "error",
+                });
+              }
+            });
           }
         }}
       >

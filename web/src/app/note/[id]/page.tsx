@@ -19,6 +19,15 @@ import { showToast } from "@/components/ui/toast";
 import { ModeSwitcher } from "@/components/layout/ModeSwitcher";
 import { PersonalCloudSyncControl } from "@/components/personal/PersonalCloudSyncControl";
 import {
+  useDebouncedNotePersistence,
+  type NotePersistenceStatus,
+} from "@/lib/debouncedNotePersistence";
+import {
+  isPersonalCloudSyncEnabledFor,
+  setPersonalNoteSyncPaused,
+  syncPersonalNow,
+} from "@/lib/personalSync";
+import {
   movePersonalNoteToTrash,
   PERSONAL_DB,
   updatePersonalNote,
@@ -53,6 +62,19 @@ function toDraft(note: PersonalNote): NoteDraft {
   };
 }
 
+function persistenceLabel(status: NotePersistenceStatus): string {
+  return {
+    saved: "Saved on this device",
+    unsaved: "Unsaved changes",
+    saving: "Saving locally…",
+    "saved-locally": "Saved locally",
+    syncing: "Syncing…",
+    synced: "Synced",
+    "sync-failed": "Sync failed · saved locally",
+    "save-failed": "Local save failed",
+  }[status];
+}
+
 export default function PersonalNotePage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -66,6 +88,7 @@ export default function PersonalNotePage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const draftRef = useRef<NoteDraft | null>(null);
   const revisionRef = useRef(0);
+  const [syncUserId, setSyncUserId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -112,7 +135,10 @@ export default function PersonalNotePage() {
 
   const saveDraft = useCallback(async (): Promise<boolean> => {
     const currentDraft = draftRef.current;
-    if (!currentDraft || !dirty) {
+    if (!currentDraft) {
+      return true;
+    }
+    if (!dirty) {
       return true;
     }
 
@@ -142,15 +168,43 @@ export default function PersonalNotePage() {
     }
   }, [dirty, id]);
 
+  const persistence = useDebouncedNotePersistence({
+    save: saveDraft,
+    sync: async () => {
+      if (!syncUserId || !isPersonalCloudSyncEnabledFor(syncUserId)) {
+        return false;
+      }
+      return syncPersonalNow(syncUserId);
+    },
+    setSyncPaused: (paused) => setPersonalNoteSyncPaused(id, paused),
+  });
+
   useEffect(() => {
-    if (!dirty) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      void saveDraft();
-    }, 600);
-    return () => window.clearTimeout(timer);
-  }, [dirty, draft, saveDraft]);
+    let active = true;
+    const checkSession = async () => {
+      try {
+        const response = await fetch("/api/auth/session", { cache: "no-store" });
+        if (!response.ok) {
+          if (active) {
+            setSyncUserId(null);
+          }
+          return;
+        }
+        const session = (await response.json()) as { user?: { id?: string } };
+        if (active) {
+          setSyncUserId(session.user?.id ?? null);
+        }
+      } catch {
+        if (active) {
+          setSyncUserId(null);
+        }
+      }
+    };
+    void checkSession();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const changeDraft = (changes: Partial<NoteDraft>) => {
     if (!draft) {
@@ -162,16 +216,17 @@ export default function PersonalNotePage() {
     setDraft(nextDraft);
     setDirty(true);
     setSaveError(null);
+    persistence.schedule();
   };
 
   const handleBack = async () => {
-    if (await saveDraft()) {
+    if (await persistence.flush()) {
       router.push("/personal");
     }
   };
 
   const handleTrash = async () => {
-    if (!(await saveDraft())) {
+    if (!(await persistence.flush())) {
       return;
     }
     try {
@@ -221,9 +276,7 @@ export default function PersonalNotePage() {
               ? "Saving…"
               : saveError
                 ? `Save failed: ${saveError}`
-                : dirty
-                  ? "Unsaved changes"
-                  : `Saved ${new Date(note.updatedAt).toLocaleTimeString()}`}
+                : persistenceLabel(persistence.status)}
           </p>
         </div>
         <ModeSwitcher mode="personal" />
@@ -332,7 +385,7 @@ export default function PersonalNotePage() {
       </div>
 
       <footer className="flex justify-end border-t border-border px-4 py-3">
-        <Button onClick={() => void saveDraft()} disabled={saving || !dirty}>
+        <Button onClick={() => void persistence.flush()} disabled={saving || !dirty}>
           <Check className="h-4 w-4" /> Save now
         </Button>
       </footer>

@@ -57,6 +57,8 @@ interface PersonalSyncChange {
 
 let syncing = false;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+const pausedNoteSync = new Set<string>();
 
 function isEnabledFor(userId: string): boolean {
   return localStorage.getItem(PERSONAL_SYNC_USER_KEY) === userId;
@@ -506,9 +508,9 @@ async function syncQueue(userId: string, force: boolean): Promise<void> {
   }
 }
 
-async function synchronize(userId: string, force: boolean): Promise<void> {
-  if (!isEnabledFor(userId) || syncing) {
-    return;
+async function synchronize(userId: string, force: boolean): Promise<boolean> {
+  if (!isEnabledFor(userId) || syncing || pausedNoteSync.size > 0) {
+    return false;
   }
   if (!navigator.onLine) {
     emitStatus({
@@ -516,10 +518,11 @@ async function synchronize(userId: string, force: boolean): Promise<void> {
       lastSyncedAt: await getLastSyncedAt(userId),
       pendingCount: await getPendingCount(userId),
     });
-    return;
+    return false;
   }
 
   syncing = true;
+  let succeeded = false;
   emitStatus({
     state: "syncing",
     lastSyncedAt: await getLastSyncedAt(userId),
@@ -528,7 +531,7 @@ async function synchronize(userId: string, force: boolean): Promise<void> {
   try {
     if (!(await requestSession(userId))) {
       emitStatus({ state: "disabled", lastSyncedAt: null, pendingCount: 0 });
-      return;
+      return false;
     }
     await queueAllPersonalNotes(userId);
 
@@ -550,15 +553,15 @@ async function synchronize(userId: string, force: boolean): Promise<void> {
     ) {
       throw new Error("The server returned invalid Personal sync data.");
     }
-    if (!isEnabledFor(userId)) {
-      return;
+    if (!isEnabledFor(userId) || pausedNoteSync.size > 0) {
+      return false;
     }
     await mergeRemoteNotes(userId, pulled.notes);
     await PERSONAL_DB.syncState.put({ key: cursorKey, value: pulled.serverTime });
     await syncQueue(userId, force);
 
     if (!isEnabledFor(userId)) {
-      return;
+      return false;
     }
     await PERSONAL_DB.syncState.delete(retryStateKey(userId));
     const pendingCount = await getPendingCount(userId);
@@ -573,6 +576,7 @@ async function synchronize(userId: string, force: boolean): Promise<void> {
       pendingCount,
       ...(pendingCount ? { error: "Some changes will be retried automatically." } : {}),
     });
+    succeeded = pendingCount === 0;
   } catch (error) {
     if (isEnabledFor(userId)) {
       const retryKey = retryStateKey(userId);
@@ -589,7 +593,7 @@ async function synchronize(userId: string, force: boolean): Promise<void> {
             pendingCount: await getPendingCount(userId),
             error: "Personal sync retry metadata is invalid.",
           });
-          return;
+          return false;
         }
         retryCount =
           typeof parsed === "object" &&
@@ -606,7 +610,7 @@ async function synchronize(userId: string, force: boolean): Promise<void> {
           pendingCount: await getPendingCount(userId),
           error: "Personal sync retry metadata is invalid.",
         });
-        return;
+        return false;
       }
       const nextAttemptAt = new Date(
         Date.now() +
@@ -642,6 +646,7 @@ async function synchronize(userId: string, force: boolean): Promise<void> {
     syncing = false;
     scheduleRetry(userId);
   }
+  return succeeded;
 }
 
 function scheduleRetry(userId: string): void {
@@ -716,15 +721,36 @@ export function disablePersonalCloudSync(): void {
     clearTimeout(retryTimer);
     retryTimer = null;
   }
+  if (syncDebounceTimer) {
+    clearTimeout(syncDebounceTimer);
+    syncDebounceTimer = null;
+  }
+  pausedNoteSync.clear();
   emitStatus({ state: "disabled", lastSyncedAt: null, pendingCount: 0 });
+}
+
+export function setPersonalNoteSyncPaused(noteId: string, paused: boolean): void {
+  if (paused) {
+    pausedNoteSync.add(noteId);
+    if (syncDebounceTimer) {
+      clearTimeout(syncDebounceTimer);
+      syncDebounceTimer = null;
+    }
+    return;
+  }
+  pausedNoteSync.delete(noteId);
+}
+
+export function isPersonalCloudSyncEnabledFor(userId: string): boolean {
+  return isEnabledFor(userId);
 }
 
 export async function syncPersonalNow(
   userId: string,
   force = false,
-): Promise<void> {
+): Promise<boolean> {
   if (!isEnabledFor(userId)) {
-    return;
+    return false;
   }
   if (force) {
     const queued = await PERSONAL_DB.syncQueue.where("userId").equals(userId).toArray();
@@ -737,30 +763,41 @@ export async function syncPersonalNow(
   }
 
   if (navigator.locks) {
+    let synced = false;
     await navigator.locks.request(
       SYNC_LOCK_NAME,
       { ifAvailable: true },
       async (lock) => {
         if (lock) {
-          await synchronize(userId, force);
+          synced = await synchronize(userId, force);
         }
       },
     );
-  } else {
-    await synchronize(userId, force);
+    return synced;
   }
+  return synchronize(userId, force);
 }
 
 export function startPersonalSync(userId: string): () => void {
   const run = () => {
-    if (isEnabledFor(userId)) {
-      void syncPersonalNow(userId);
+    if (syncDebounceTimer) {
+      clearTimeout(syncDebounceTimer);
     }
+    syncDebounceTimer = setTimeout(() => {
+      syncDebounceTimer = null;
+      if (isEnabledFor(userId)) {
+        void syncPersonalNow(userId);
+      }
+    }, 1000);
   };
   window.addEventListener(PERSONAL_SYNC_EVENT, run);
   window.addEventListener("online", run);
   return () => {
     window.removeEventListener(PERSONAL_SYNC_EVENT, run);
     window.removeEventListener("online", run);
+    if (syncDebounceTimer) {
+      clearTimeout(syncDebounceTimer);
+      syncDebounceTimer = null;
+    }
   };
 }

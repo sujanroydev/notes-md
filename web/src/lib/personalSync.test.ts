@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import {
   disablePersonalCloudSync,
+  setPersonalNoteSyncPaused,
   syncPersonalNow,
   type PersonalSyncStatus,
 } from "@/lib/personalSync";
@@ -197,4 +198,20 @@ test("concurrent Personal edits preserve both copies instead of overwriting eith
   assert.equal(localCopy?.content, "Local content");
   assert.match(localCopy?.title ?? "", /\(conflict copy\)$/);
   assert.equal(await PERSONAL_DB.syncQueue.where("userId").equals(userId).count(), 1);
+});
+
+test("Personal cloud requests stay paused during an active editing debounce", async () => {
+  values.set(PERSONAL_SYNC_USER_KEY, userId);
+  let requestCount = 0;
+  globalThis.fetch = async () => {
+    requestCount += 1;
+    return Response.json({ user: { id: userId } });
+  };
+  setPersonalNoteSyncPaused(remoteId, true);
+
+  const synced = await syncPersonalNow(userId, true);
+
+  assert.equal(synced, false);
+  assert.equal(requestCount, 0);
+  setPersonalNoteSyncPaused(remoteId, false);
 });

@@ -47,6 +47,7 @@ export function PersonalCloudSyncControl() {
   const [sessionError, setSessionError] = useState<string | null>(null);
 
   const loadSession = useCallback(async (): Promise<string | null | false> => {
+    setChecking(true);
     try {
       const response = await fetch("/api/auth/session", { cache: "no-store" });
       if (response.status === 401) {

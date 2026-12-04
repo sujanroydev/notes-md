@@ -203,9 +203,6 @@ export function WorkMain({ user }: WorkMainProps) {
       const note = localNote(user.id, activeProject, name);
       await saveNoteAndQueue(note);
       setActiveNoteId(note.id);
-      void syncWorkNow(user.id, true).catch((error: unknown) => {
-        setNoteError(messageOf(error));
-      });
     } catch (error) {
       showToast({
         title: "Could not save note locally",

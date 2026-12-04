@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import Dexie from "dexie";
 import type { WorkNote } from "@/lib/api";
-import { syncWorkNow } from "@/lib/workSync";
+import { setWorkNoteSyncPaused, syncWorkNow } from "@/lib/workSync";
 import {
   deleteNoteAndQueue,
   listCachedNotes,
@@ -404,6 +404,21 @@ test("an edit made while a cloud request is in flight is kept and rebased", asyn
   }
   assert.equal(pending?.status, "pending");
   assert.equal(pending?.baseVersion, 1);
+});
+
+test("Work cloud requests stay paused while the active note is being edited", async () => {
+  let requestCount = 0;
+  globalThis.fetch = async () => {
+    requestCount += 1;
+    return Response.json([]);
+  };
+  const noteId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  setWorkNoteSyncPaused(noteId, true);
+
+  await syncWorkNow(userId, true);
+
+  setWorkNoteSyncPaused(noteId, false);
+  assert.equal(requestCount, 0);
 });
 
 test("simultaneous cloud edits are preserved as a local conflict copy", async () => {
