@@ -18,6 +18,7 @@ export const dynamic = "force-dynamic";
 const OAUTH_COOKIE_NAMES = [
   "oauth_state",
   "oauth_nonce",
+  "oauth_next",
   "pending_pairing_id",
 ] as const;
 
@@ -55,6 +56,8 @@ export async function GET(request: Request) {
   const cookieStore = await cookies();
   const cookieState = cookieStore.get("oauth_state")?.value;
   const cookieNonce = cookieStore.get("oauth_nonce")?.value;
+  const nextPath =
+    cookieStore.get("oauth_next")?.value === "/personal" ? "/personal" : "/work";
   const pendingPairingId = cookieStore.get("pending_pairing_id")?.value;
 
   if (providerError) {
@@ -119,7 +122,7 @@ export async function GET(request: Request) {
       throw error;
     }
 
-    const response = NextResponse.redirect(new URL("/work", baseUrl));
+    const response = NextResponse.redirect(new URL(nextPath, baseUrl));
     response.headers.set("Cache-Control", "no-store");
     setSessionCookie(response, token);
     clearOAuthCookies(response);

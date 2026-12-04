@@ -5,6 +5,7 @@ import { Folder, Globe, LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { showToast } from "@/components/ui/toast";
+import { disablePersonalCloudSync } from "@/lib/personalSync";
 
 interface ModeSwitcherProps {
   mode: "personal" | "work";
@@ -18,6 +19,7 @@ export function ModeSwitcher({ mode, user }: ModeSwitcherProps) {
   const signOut = async () => {
     setSigningOut(true);
     try {
+      disablePersonalCloudSync();
       const response = await fetch("/api/auth/logout", { method: "POST" });
       if (!response.ok) {
         throw new Error("The session could not be ended.");

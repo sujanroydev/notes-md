@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { showToast } from "@/components/ui/toast";
 import { ModeSwitcher } from "@/components/layout/ModeSwitcher";
+import { PersonalCloudSyncControl } from "@/components/personal/PersonalCloudSyncControl";
 import {
   movePersonalNoteToTrash,
   PERSONAL_DB,
@@ -226,6 +227,7 @@ export default function PersonalNotePage() {
           </p>
         </div>
         <ModeSwitcher mode="personal" />
+        <PersonalCloudSyncControl />
         <Button
           variant={draft.favorite ? "default" : "outline"}
           size="sm"

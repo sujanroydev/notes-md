@@ -52,6 +52,13 @@ authenticated account in the background. Offline changes remain queued across
 restarts. When both sides changed, the local edit is retried and the remote
 version is preserved as a separate conflict copy rather than silently discarded.
 
+Personal notes in the web app are also stored locally first and never require
+sign-in for normal use. Personal cloud sync is off by default and can be
+explicitly enabled from the Personal notes screen after signing in. Turning it
+off stops Personal note uploads and downloads without deleting local notes or
+cloud copies. This setting does not change the VS Code extension's existing
+Work-mode synchronization.
+
 ### Example
 
 For a project named `my-project`, you could have:

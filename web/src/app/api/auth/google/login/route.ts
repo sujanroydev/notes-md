@@ -20,6 +20,7 @@ export async function GET(request: Request) {
     const requestUrl = new URL(request.url);
     const { searchParams } = requestUrl;
     const pairingId = searchParams.get("pairing_id") ?? null;
+    const next = searchParams.get("next") === "/personal" ? "/personal" : "/work";
 
     if (pairingId && (pairingId.length < 32 || pairingId.length > 256)) {
       return NextResponse.json({ error: "Invalid pairing_id" }, { status: 400 });
@@ -38,6 +39,7 @@ export async function GET(request: Request) {
     response.headers.set("Cache-Control", "no-store");
     response.cookies.set("oauth_state", state, OAUTH_COOKIE_OPTIONS);
     response.cookies.set("oauth_nonce", nonce, OAUTH_COOKIE_OPTIONS);
+    response.cookies.set("oauth_next", next, OAUTH_COOKIE_OPTIONS);
     if (pairingId) {
       response.cookies.set("pending_pairing_id", pairingId, OAUTH_COOKIE_OPTIONS);
     } else {

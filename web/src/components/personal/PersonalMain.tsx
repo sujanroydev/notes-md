@@ -32,6 +32,7 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { showToast } from "@/components/ui/toast";
 import { ModeSwitcher } from "@/components/layout/ModeSwitcher";
+import { PersonalCloudSyncControl } from "@/components/personal/PersonalCloudSyncControl";
 import { cn } from "@/lib/utils";
 import {
   createPersonalFolder,
@@ -361,7 +362,7 @@ export function PersonalMain() {
         </div>
         <Badge variant="personal" className="hidden sm:inline-flex">Personal</Badge>
         <span className="hidden text-xs text-muted-foreground md:inline">
-          Stored only in this browser
+          Saved on this device first
         </span>
         <select
           aria-label="Choose note view"
@@ -376,6 +377,7 @@ export function PersonalMain() {
           ))}
         </select>
         <ModeSwitcher mode="personal" />
+        <PersonalCloudSyncControl />
         <Button
           variant="ghost"
           size="icon"

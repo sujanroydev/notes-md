@@ -186,6 +186,70 @@ export const SyncRequestSchema = z.object({
   });
 });
 
+const PersonalNoteDataSchema = z.object({
+  note: z.object({
+    id: z.string().uuid(),
+    title: z.string().trim().min(1).max(120),
+    content: z.string().max(10 * 1024 * 1024),
+    folderId: z.string().uuid().nullable(),
+    favorite: z.boolean(),
+    archived: z.boolean(),
+    trashed: z.boolean(),
+    tags: z.array(z.object({
+      id: z.string().uuid(),
+      label: z.string().trim().min(1).max(120),
+    })).max(500),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+  }).strict(),
+  folder: z.object({
+    id: z.string().uuid(),
+    label: z.string().trim().min(1).max(120),
+    icon: z.string().max(64),
+  }).strict().nullable(),
+}).strict().refine(
+  (data) => data.note.folderId === (data.folder?.id ?? null),
+  "Folder details must match the note folder ID",
+);
+
+export const PersonalSyncChangeSchema = z.object({
+  id: z.string().uuid(),
+  type: z.enum(["upsert", "delete"]),
+  note: PersonalNoteDataSchema.nullable(),
+  base_version: z.number().int().nonnegative(),
+}).strict().superRefine((change, context) => {
+  if (change.type === "upsert" && (!change.note || change.note.note.id !== change.id)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["note"],
+      message: "Note data is required and must match the change ID",
+    });
+  }
+  if (change.type === "delete" && change.note !== null) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["note"],
+      message: "Deleted notes must not include note data",
+    });
+  }
+});
+
+export const PersonalSyncRequestSchema = z.object({
+  changes: z.array(PersonalSyncChangeSchema).max(100),
+}).superRefine((request, context) => {
+  const ids = new Set<string>();
+  request.changes.forEach((change, index) => {
+    if (ids.has(change.id)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["changes", index, "id"],
+        message: "A note may only appear once per sync request",
+      });
+    }
+    ids.add(change.id);
+  });
+});
+
 export type CreateProjectInput = z.infer<typeof CreateProjectInputSchema>;
 export type RenameProjectInput = z.infer<typeof RenameProjectInputSchema>;
 export type CreateNoteInput = z.infer<typeof CreateNoteInputSchema>;

@@ -31,7 +31,7 @@ export default async function SigninPage({ searchParams }: SigninPageProps) {
           </span>
           <div>
             <h1 className="text-lg font-semibold">Sign in to NOTES.md</h1>
-            <p className="text-sm text-muted-foreground">Continue to Work mode</p>
+            <p className="text-sm text-muted-foreground">Continue to NOTES.md</p>
           </div>
         </div>
 
@@ -54,7 +54,7 @@ export default async function SigninPage({ searchParams }: SigninPageProps) {
         </a>
 
         <p className="mt-4 text-center text-xs text-muted-foreground">
-          Work notes are stored in your account. Personal notes remain in this browser.
+          Work notes sync with your account. Personal notes stay in this browser unless you enable cloud sync.
         </p>
       </section>
     </main>

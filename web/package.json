@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/stores/workDb.test.ts"
+    "test": "tsx --test src/stores/workDb.test.ts src/stores/personalDb.test.ts src/lib/personalSync.test.ts"
   },
   "dependencies": {
     "@codemirror/lang-markdown": "^6.3.0",
