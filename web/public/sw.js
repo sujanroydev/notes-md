@@ -5,7 +5,8 @@ const SHELL_CACHE = `${CACHE_PREFIX}shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `${CACHE_PREFIX}static-${CACHE_VERSION}`;
 const PAGE_CACHE = `${CACHE_PREFIX}pages-${CACHE_VERSION}`;
 const OFFLINE_URL = "/offline.html";
-const STATIC_ASSET_PATTERN = /\.(?:avif|css|eot|gif|ico|jpe?g|js|mjs|otf|png|svg|ttf|webp|woff2?)$/i;
+const STATIC_ASSET_PATTERN =
+  /\.(?:avif|css|eot|gif|ico|jpe?g|js|mjs|otf|png|svg|ttf|webp|woff2?)$/i;
 
 function isAlwaysNetworkPath(pathname) {
   return (
@@ -100,7 +101,9 @@ async function precachePersonalShell() {
       const contentType = assetResponse.headers.get("Content-Type") || "";
       if (contentType.includes("text/css")) {
         const css = await assetResponse.clone().text();
-        for (const match of css.matchAll(/url\((?:["']?)([^"')]+)(?:["']?)\)/gi)) {
+        for (const match of css.matchAll(
+          /url\((?:["']?)([^"')]+)(?:["']?)\)/gi,
+        )) {
           addStaticAssetReference(match[1], assetUrl, assets);
         }
       }
@@ -171,17 +174,24 @@ async function networkFirstNavigation(request) {
     return response;
   } catch {
     if (cacheableShell || cacheableWorkPage) {
-      const cached = await caches.open(PAGE_CACHE).then((cache) => cache.match(request));
+      const cached = await caches
+        .open(PAGE_CACHE)
+        .then((cache) => cache.match(request));
       if (cached) {
         return cached;
       }
     }
 
-    const offline = await caches.open(SHELL_CACHE).then((cache) => cache.match(OFFLINE_URL));
-    return offline || new Response("You are offline.", {
-      status: 503,
-      headers: { "Content-Type": "text/plain; charset=utf-8" },
-    });
+    const offline = await caches
+      .open(SHELL_CACHE)
+      .then((cache) => cache.match(OFFLINE_URL));
+    return (
+      offline ||
+      new Response("You are offline.", {
+        status: 503,
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+      })
+    );
   }
 }
 
@@ -191,9 +201,9 @@ self.addEventListener("install", (event) => {
       const cache = await caches.open(SHELL_CACHE);
       await cache.addAll([
         OFFLINE_URL,
-        "/favicon.svg",
-        "/icons/icon-192.png",
-        "/icons/icon-512.png",
+        "/favicon.ico",
+        "/icons/android-chrome-192x192.png",
+        "/icons/android-chrome-512x512.png",
         "/manifest.webmanifest",
       ]);
 
@@ -203,23 +213,22 @@ self.addEventListener("install", (event) => {
       } catch (error) {
         console.warn("Could not pre-cache the Personal app shell:", error);
       }
-
     })(),
   );
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter((key) => key.startsWith(CACHE_PREFIX))
-            .filter((key) => ![SHELL_CACHE, STATIC_CACHE, PAGE_CACHE].includes(key))
-            .map((key) => caches.delete(key)),
-        ),
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys
+          .filter((key) => key.startsWith(CACHE_PREFIX))
+          .filter(
+            (key) => ![SHELL_CACHE, STATIC_CACHE, PAGE_CACHE].includes(key),
+          )
+          .map((key) => caches.delete(key)),
       ),
+    ),
   );
 });
 
@@ -236,7 +245,10 @@ self.addEventListener("fetch", (event) => {
   }
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || isAlwaysNetworkPath(url.pathname)) {
+  if (
+    url.origin !== self.location.origin ||
+    isAlwaysNetworkPath(url.pathname)
+  ) {
     return;
   }
 

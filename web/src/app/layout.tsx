@@ -6,7 +6,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "NOTES.md",
   description: "A unified Markdown note-taking platform — web + VS Code.",
-  icons: { icon: "/favicon.svg" },
+  icons: { icon: "/favicon.ico" },
 };
 
 export const viewport: Viewport = {
